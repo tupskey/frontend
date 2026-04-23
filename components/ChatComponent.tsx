@@ -95,7 +95,7 @@ const BFI10_FALLBACK_ITEMS: Bfi10Item[] = [
 function getApiBaseUrl(): string {
   const base = process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "");
   if (!base) {
-    return "http://127.0.0.1:8000";
+    return "https://kh6ii7cozh.execute-api.us-east-1.amazonaws.com";
   }
   return base;
 }
