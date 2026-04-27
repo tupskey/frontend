@@ -91,6 +91,121 @@ const TRAIT_LABELS: Record<keyof PsychometricState, string> = {
   neuroticism: "Neuroticism",
 };
 
+const DOMAIN_LABELS: Record<keyof PsychometricState, string> = {
+  openness: "Openness / imagination",
+  conscientiousness: "Conscientiousness / follow-through",
+  extraversion: "Extraversion / social energy",
+  agreeableness: "Agreeableness / compassion",
+  neuroticism: "Neuroticism / stress sensitivity",
+};
+
+function isTraitKey(s: unknown): s is keyof PsychometricState {
+  return typeof s === "string" && s in TRAIT_LABELS;
+}
+
+function isBand(s: unknown): s is SessionTraitReport["band"] {
+  return s === "lower" || s === "moderate" || s === "higher";
+}
+
+function isQuestionnaireReport(x: unknown): x is QuestionnaireSessionReport {
+  if (!x || typeof x !== "object") return false;
+  const o = x as Record<string, unknown>;
+  if (typeof o.headline !== "string" || typeof o.intro !== "string" || typeof o.disclaimer !== "string") {
+    return false;
+  }
+  if (!Array.isArray(o.experiments) || o.experiments.length !== 3 || !o.experiments.every((e) => typeof e === "string")) {
+    return false;
+  }
+  if (!Array.isArray(o.traits) || o.traits.length !== 5) return false;
+  const seen = new Set<string>();
+  for (const t of o.traits) {
+    if (!t || typeof t !== "object") return false;
+    const tr = t as Record<string, unknown>;
+    if (!isTraitKey(tr.trait) || !isBand(tr.band) || typeof tr.text !== "string") return false;
+    seen.add(tr.trait);
+  }
+  return seen.size === 5;
+}
+
+function isConversationReport(x: unknown): x is ConversationInsightReport {
+  if (!x || typeof x !== "object") return false;
+  const o = x as Record<string, unknown>;
+  if (typeof o.summary !== "string" || typeof o.disclaimer !== "string") return false;
+  if (!Array.isArray(o.themes) || o.themes.length < 2 || !o.themes.every((t) => typeof t === "string")) {
+    return false;
+  }
+  if (
+    !Array.isArray(o.areas_for_improvement) ||
+    o.areas_for_improvement.length < 3 ||
+    !o.areas_for_improvement.every((t) => typeof t === "string")
+  ) {
+    return false;
+  }
+  return true;
+}
+
+function fallbackQuestionnaireReport(
+  _scores: PsychometricState,
+  bands: Bfi10ScoreResponse["bands"],
+): QuestionnaireSessionReport {
+  const traits: SessionTraitReport[] = (Object.keys(TRAIT_LABELS) as (keyof PsychometricState)[]).map((key) => ({
+    trait: key,
+    band: bands[key],
+    text: `On this BFI-10 snapshot, your answers suggest a ${bands[key]} self-reported level on ${DOMAIN_LABELS[key]}. Treat this as a conversation starter with yourself, not a verdict.`,
+  }));
+  return {
+    headline: "Your quick Big Five snapshot (self-insight)",
+    intro:
+      "This section is anchored only on your BFI-10 responses. It describes your self-reported profile on the Big Five domains for reflection, not as a fixed label.",
+    traits,
+    experiments: [
+      "For one week, notice one situation where your habits helped you—and one where they got in the way.",
+      "Pick a relationship or collaboration context and experiment with one small communication tweak.",
+      "Write a three-sentence plan for a stressor you named; revisit it after three days and revise lightly.",
+    ],
+    disclaimer:
+      "Educational self-insight only—not medical, legal, or employment advice. If you are struggling with mental health, consider reaching out to a qualified professional.",
+  };
+}
+
+function fallbackConversationInsight(): ConversationInsightReport {
+  return {
+    summary:
+      "We could not generate a detailed chat-based reflection automatically. If you shared examples from work or relationships, you can revisit them and ask what felt effective versus costly in hindsight.",
+    themes: ["Reflection", "Personal context"],
+    areas_for_improvement: [
+      "Pick one recurring situation you named and try one small behavior change next time it comes up.",
+      "Notice the language you use about yourself; soften absolute self-judgments where they appear.",
+      "Experiment with naming one need or boundary earlier than you usually would.",
+    ],
+    disclaimer:
+      "Educational reflection from chat cues only—not therapy, diagnosis, or professional advice.",
+  };
+}
+
+function coerceFullSessionReport(
+  raw: unknown,
+  scores: PsychometricState,
+  bands: Bfi10ScoreResponse["bands"],
+): FullSessionReport {
+  if (isQuestionnaireReport(raw)) {
+    return { questionnaire: raw as QuestionnaireSessionReport, conversation: null };
+  }
+  const root = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+  const questionnaire = isQuestionnaireReport(root.questionnaire)
+    ? (root.questionnaire as QuestionnaireSessionReport)
+    : fallbackQuestionnaireReport(scores, bands);
+  let conversation: ConversationInsightReport | null = null;
+  if (root.conversation === null || root.conversation === undefined) {
+    conversation = null;
+  } else if (isConversationReport(root.conversation)) {
+    conversation = root.conversation as ConversationInsightReport;
+  } else {
+    conversation = fallbackConversationInsight();
+  }
+  return { questionnaire, conversation };
+}
+
 const BFI10_FALLBACK_ITEMS: Bfi10Item[] = [
   { index: 1, text: "I see myself as someone who is reserved.", trait: "extraversion", reverse: true },
   { index: 2, text: "I see myself as someone who is, generally, trusting.", trait: "agreeableness", reverse: false },
@@ -295,7 +410,8 @@ export function ChatComponent() {
         const text = await reportRes.text();
         throw new Error(text || `Report failed (${reportRes.status})`);
       }
-      const report = (await reportRes.json()) as FullSessionReport;
+      const raw = await reportRes.json();
+      const report = coerceFullSessionReport(raw, scored.scores_0_to_100, scored.bands);
       setSessionReport(report);
       setPhase("report");
     } catch (e) {
