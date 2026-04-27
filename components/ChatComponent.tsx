@@ -61,12 +61,24 @@ type SessionTraitReport = {
   text: string;
 };
 
-type SessionReport = {
+type QuestionnaireSessionReport = {
   headline: string;
   intro: string;
   traits: SessionTraitReport[];
   experiments: string[];
   disclaimer: string;
+};
+
+type ConversationInsightReport = {
+  summary: string;
+  themes: string[];
+  areas_for_improvement: string[];
+  disclaimer: string;
+};
+
+type FullSessionReport = {
+  questionnaire: QuestionnaireSessionReport;
+  conversation: ConversationInsightReport | null;
 };
 
 type SessionPhase = "intro" | "chat" | "questionnaire" | "report_loading" | "report";
@@ -127,7 +139,7 @@ export function ChatComponent() {
   const [bfiAnswers, setBfiAnswers] = useState<(number | null)[]>(() => Array(10).fill(null));
   const [questionnaireScores, setQuestionnaireScores] = useState<PsychometricState | null>(null);
   const [bands, setBands] = useState<Bfi10ScoreResponse["bands"] | null>(null);
-  const [sessionReport, setSessionReport] = useState<SessionReport | null>(null);
+  const [sessionReport, setSessionReport] = useState<FullSessionReport | null>(null);
   const scrollAnchorRef = useRef<HTMLDivElement | null>(null);
 
   const apiBaseUrl = useMemo(() => getApiBaseUrl(), []);
@@ -283,7 +295,7 @@ export function ChatComponent() {
         const text = await reportRes.text();
         throw new Error(text || `Report failed (${reportRes.status})`);
       }
-      const report = (await reportRes.json()) as SessionReport;
+      const report = (await reportRes.json()) as FullSessionReport;
       setSessionReport(report);
       setPhase("report");
     } catch (e) {
@@ -493,65 +505,118 @@ export function ChatComponent() {
       ) : null}
 
       {phase === "report" && sessionReport && questionnaireScores && bands ? (
-        <Card className="border-slate-800 bg-slate-950/60 shadow-xl shadow-slate-950/40 backdrop-blur">
-          <CardHeader className="flex flex-row items-start justify-between gap-3 border-b border-slate-800/80 pb-4">
-            <div className="flex items-start gap-2">
-              <div className="flex h-9 w-9 items-center justify-center rounded-full bg-primary/15 text-primary">
-                <Sparkles className="h-4 w-4" />
+        <div className="space-y-6">
+          {sessionReport.conversation ? (
+            <Card className="border-slate-800 bg-slate-950/60 shadow-xl shadow-slate-950/40 backdrop-blur">
+              <CardHeader className="border-b border-slate-800/80 pb-4">
+                <div className="flex items-start gap-2">
+                  <div className="flex h-9 w-9 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-400">
+                    <Sparkles className="h-4 w-4" />
+                  </div>
+                  <div>
+                    <CardTitle className="text-lg text-slate-50">From your chat</CardTitle>
+                    <p className="mt-1 text-xs font-medium uppercase tracking-[0.2em] text-slate-500">
+                      Separate from the BFI-10 report
+                    </p>
+                  </div>
+                </div>
+              </CardHeader>
+              <CardContent className="space-y-6 pt-4">
+                <section>
+                  <h3 className="text-xs font-medium uppercase tracking-[0.2em] text-slate-500">Summary</h3>
+                  <p className="mt-2 text-sm leading-relaxed text-slate-300">{sessionReport.conversation.summary}</p>
+                </section>
+                <section>
+                  <h3 className="text-xs font-medium uppercase tracking-[0.2em] text-slate-500">Themes you surfaced</h3>
+                  <ul className="mt-2 flex flex-wrap gap-2">
+                    {sessionReport.conversation.themes.map((th, i) => (
+                      <li
+                        key={i}
+                        className="rounded-full border border-slate-700 bg-slate-900/60 px-3 py-1 text-xs text-slate-300"
+                      >
+                        {th}
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+                <section>
+                  <h3 className="text-xs font-medium uppercase tracking-[0.2em] text-slate-500">
+                    Areas to experiment with
+                  </h3>
+                  <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm text-slate-300">
+                    {sessionReport.conversation.areas_for_improvement.map((line, i) => (
+                      <li key={i} className="leading-relaxed">
+                        {line}
+                      </li>
+                    ))}
+                  </ol>
+                </section>
+                <p className="text-xs leading-relaxed text-slate-500">{sessionReport.conversation.disclaimer}</p>
+              </CardContent>
+            </Card>
+          ) : null}
+
+          <Card className="border-slate-800 bg-slate-950/60 shadow-xl shadow-slate-950/40 backdrop-blur">
+            <CardHeader className="flex flex-row items-start justify-between gap-3 border-b border-slate-800/80 pb-4">
+              <div className="flex items-start gap-2">
+                <div className="flex h-9 w-9 items-center justify-center rounded-full bg-primary/15 text-primary">
+                  <Sparkles className="h-4 w-4" />
+                </div>
+                <div>
+                  <p className="text-xs font-medium uppercase tracking-[0.2em] text-slate-500">BFI-10 questionnaire</p>
+                  <CardTitle className="mt-1 text-lg text-slate-50">{sessionReport.questionnaire.headline}</CardTitle>
+                  <p className="mt-2 text-sm leading-relaxed text-slate-400">{sessionReport.questionnaire.intro}</p>
+                </div>
               </div>
-              <div>
-                <CardTitle className="text-lg text-slate-50">{sessionReport.headline}</CardTitle>
-                <p className="mt-2 text-sm leading-relaxed text-slate-400">{sessionReport.intro}</p>
-              </div>
-            </div>
-          </CardHeader>
-          <CardContent className="space-y-8 pt-4">
-            <section>
-              <h3 className="text-xs font-medium uppercase tracking-[0.2em] text-slate-500">Anchored scores (0–100)</h3>
-              <dl className="mt-3 grid gap-2 sm:grid-cols-2">
-                {(Object.keys(TRAIT_LABELS) as (keyof PsychometricState)[]).map((k) => (
-                  <div key={k} className="flex items-center justify-between rounded-md border border-slate-800 bg-slate-900/50 px-3 py-2 text-sm">
-                    <dt className="text-slate-300">{TRAIT_LABELS[k]}</dt>
-                    <dd className="font-mono text-slate-100">
-                      {questionnaireScores[k].toFixed(0)}
-                      <span className="ml-2 text-[11px] font-sans text-slate-500">({bands[k]})</span>
-                    </dd>
+            </CardHeader>
+            <CardContent className="space-y-8 pt-4">
+              <section>
+                <h3 className="text-xs font-medium uppercase tracking-[0.2em] text-slate-500">Anchored scores (0–100)</h3>
+                <dl className="mt-3 grid gap-2 sm:grid-cols-2">
+                  {(Object.keys(TRAIT_LABELS) as (keyof PsychometricState)[]).map((k) => (
+                    <div key={k} className="flex items-center justify-between rounded-md border border-slate-800 bg-slate-900/50 px-3 py-2 text-sm">
+                      <dt className="text-slate-300">{TRAIT_LABELS[k]}</dt>
+                      <dd className="font-mono text-slate-100">
+                        {questionnaireScores[k].toFixed(0)}
+                        <span className="ml-2 text-[11px] font-sans text-slate-500">({bands[k]})</span>
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              </section>
+
+              <section className="space-y-4">
+                <h3 className="text-xs font-medium uppercase tracking-[0.2em] text-slate-500">Trait notes</h3>
+                {sessionReport.questionnaire.traits.map((t) => (
+                  <div key={t.trait} className="rounded-md border border-slate-800 bg-slate-900/40 p-4">
+                    <p className="text-sm font-medium text-slate-100">
+                      {TRAIT_LABELS[t.trait]}
+                      <span className="ml-2 text-xs font-normal text-slate-500">· {t.band}</span>
+                    </p>
+                    <p className="mt-2 text-sm leading-relaxed text-slate-400">{t.text}</p>
                   </div>
                 ))}
-              </dl>
-            </section>
+              </section>
 
-            <section className="space-y-4">
-              <h3 className="text-xs font-medium uppercase tracking-[0.2em] text-slate-500">Trait notes</h3>
-              {sessionReport.traits.map((t) => (
-                <div key={t.trait} className="rounded-md border border-slate-800 bg-slate-900/40 p-4">
-                  <p className="text-sm font-medium text-slate-100">
-                    {TRAIT_LABELS[t.trait]}
-                    <span className="ml-2 text-xs font-normal text-slate-500">· {t.band}</span>
-                  </p>
-                  <p className="mt-2 text-sm leading-relaxed text-slate-400">{t.text}</p>
-                </div>
-              ))}
-            </section>
+              <section>
+                <h3 className="text-xs font-medium uppercase tracking-[0.2em] text-slate-500">Try this week</h3>
+                <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm text-slate-300">
+                  {sessionReport.questionnaire.experiments.map((ex, i) => (
+                    <li key={i} className="leading-relaxed">
+                      {ex}
+                    </li>
+                  ))}
+                </ol>
+              </section>
 
-            <section>
-              <h3 className="text-xs font-medium uppercase tracking-[0.2em] text-slate-500">Try this week</h3>
-              <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm text-slate-300">
-                {sessionReport.experiments.map((ex, i) => (
-                  <li key={i} className="leading-relaxed">
-                    {ex}
-                  </li>
-                ))}
-              </ol>
-            </section>
+              <p className="text-xs leading-relaxed text-slate-500">{sessionReport.questionnaire.disclaimer}</p>
+            </CardContent>
+          </Card>
 
-            <p className="text-xs leading-relaxed text-slate-500">{sessionReport.disclaimer}</p>
-
-            <Button type="button" variant="outline" onClick={resetSession}>
-              Start over
-            </Button>
-          </CardContent>
-        </Card>
+          <Button type="button" variant="outline" onClick={resetSession}>
+            Start over
+          </Button>
+        </div>
       ) : null}
     </div>
   );
